@@ -1457,7 +1457,7 @@
         let voiceTimerInterval = null;
         let voiceSeconds = 0;
 
-        async function toggleVoiceRecording() {
+             async function toggleVoiceRecording() {
             const btn = document.getElementById('recordVoiceBtn');
             const input = document.getElementById('messageInput');
 
@@ -1467,7 +1467,7 @@
             }
 
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                alert('Ваш браузер не поддерживает запись с микрофона.');
+                alert('Ваш браузер не поддерживает запись с микрофона (нужен HTTPS).');
                 return;
             }
 
@@ -1475,10 +1475,27 @@
                 const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
                 audioChunks = [];
                 voiceSeconds = 0;
-                mediaRecorder = new MediaRecorder(stream);
+
+                const mimeTypes = [
+                    'audio/mp4',
+                    'audio/webm;codecs=opus',
+                    'audio/webm',
+                    'audio/ogg;codecs=opus'
+                ];
+                const supportedMime = mimeTypes.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+                const recOptions = { audioBitsPerSecond: 12000 };
+                if (supportedMime) recOptions.mimeType = supportedMime;
+
+                try {
+                    mediaRecorder = new MediaRecorder(stream, recOptions);
+                } catch (e) {
+                    mediaRecorder = new MediaRecorder(stream);
+                }
+
+                const actualMime = mediaRecorder.mimeType || supportedMime || 'audio/mp4';
 
                 mediaRecorder.ondataavailable = (e) => {
-                    if (e.data.size > 0) audioChunks.push(e.data);
+                    if (e.data && e.data.size > 0) audioChunks.push(e.data);
                 };
 
                 mediaRecorder.onstop = () => {
@@ -1488,9 +1505,9 @@
                     input.placeholder = 'Сообщение...';
                     stream.getTracks().forEach(t => t.stop());
 
-                    if (voiceSeconds < 1 && audioChunks.length === 0) return;
+                    if (audioChunks.length === 0) return;
 
-                    const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                    const audioBlob = new Blob(audioChunks, { type: actualMime });
                     const reader = new FileReader();
                     reader.onloadend = () => {
                         const base64Audio = reader.result;
@@ -1499,7 +1516,8 @@
 
                         const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                         const msgId = Date.now() + "_" + Math.random().toString(16).slice(2, 6);
-                        const durLabel = `🎤 Голосовое (0:${String(voiceSeconds).padStart(2, '0')})`;
+                        const sec = Math.max(1, voiceSeconds);
+                        const durLabel = `🎤 Голосовое (0:${String(sec).padStart(2, '0')})`;
 
                         activeChat.messages.push({
                             msgId,
@@ -1514,6 +1532,11 @@
                         renderMessages();
                         renderChatList();
 
+                        if (base64Audio.length > 9200) {
+                            alert('Голосовое сохранено у вас в чате, но для отправки собеседнику через Pusher записывайте сообщения короче (до 4–5 секунд).');
+                            return;
+                        }
+
                         if (window.sendCloudPayload) {
                             window.sendCloudPayload(activeChat.roomId || activeChat.name, durLabel, null, msgId, null, null, false, base64Audio);
                         }
@@ -1521,15 +1544,15 @@
                     reader.readAsDataURL(audioBlob);
                 };
 
-                mediaRecorder.start();
+                mediaRecorder.start(250);
                 btn.classList.add('recording');
                 btn.textContent = '⏹';
-                input.placeholder = '🔴 Запись голоса: 0:00...';
+                input.placeholder = '🔴 Запись голоса: 0:00 (до 5 сек)...';
 
                 voiceTimerInterval = setInterval(() => {
                     voiceSeconds++;
                     input.placeholder = `🔴 Запись голоса: 0:${String(voiceSeconds).padStart(2, '0')}...`;
-                    if (voiceSeconds >= 15) {
+                    if (voiceSeconds >= 6) {
                         mediaRecorder.stop();
                     }
                 }, 1000);
@@ -1537,6 +1560,7 @@
                 alert('Нет доступа к микрофону. Разрешите доступ в настройках браузера.');
             }
         }
+
         function updateMyAvatarUI() {
             const targets = [
                 document.getElementById('myAvatar'),
@@ -1992,7 +2016,7 @@
                 const fwdHtml = m.forwardedFrom ? `<div class="forwarded-tag">↪ Переслано от: ${m.forwardedFrom}</div>` : '';
                 const quoteHtml = m.replyTo ? `<div class="reply-quote">${m.replyTo}</div>` : '';
                 const imgHtml = m.image ? `<img src="${m.image}" class="${m.isSticker ? 'msg-sticker' : 'msg-img'}" alt="Медиа">` : '';
-                const audioHtml = m.audio ? `<audio controls src="${m.audio}" class="msg-audio"></audio>` : '';
+                const audioHtml = m.audio ? `<audio controls preload="metadata" playsinline src="${m.audio}" class="msg-audio"></audio>` : '';
                 const textHtml = m.text ? `<div>${m.text}</div>` : '';
                 const reactHtml = (m.reactions && m.reactions.length > 0)
                     ? `<div class="msg-reactions">${m.reactions.map(r => `<span class="reaction-pill">${r}</span>`).join('')}</div>`
